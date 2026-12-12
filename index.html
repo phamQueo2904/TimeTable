@@ -1,0 +1,1598 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Thời Khóa Biểu Cá Nhân</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: '#F8FAFC',
+            ink: '#0F172A',
+            muted: '#64748B',
+            line: '#E2E8F0',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    /* Custom subtle scrollbars */
+    .timetable-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .timetable-scroll::-webkit-scrollbar-track {
+      background: #F1F5F9;
+      border-radius: 9999px;
+    }
+    .timetable-scroll::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .timetable-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
+
+    /* Long-press feedback & touch prevention */
+    .long-press-target {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .long-press-target.pressing {
+      transform: scale(0.97);
+      box-shadow: 0 6px 18px -4px rgba(15, 23, 42, 0.16);
+    }
+
+    /* Animations */
+    @keyframes modalIn {
+      from {
+        opacity: 0;
+        transform: scale(0.96) translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+    @keyframes menuIn {
+      from {
+        opacity: 0;
+        transform: scale(0.92);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+    @keyframes toastIn {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .animate-modal-in {
+      animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .animate-menu-in {
+      animation: menuIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .animate-toast-in {
+      animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Activity block subtle hover */
+    .activity-block {
+      transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+    }
+    .activity-block:hover {
+      z-index: 15 !important;
+      box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.18);
+      filter: brightness(0.985);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top App Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+    <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5">
+      <!-- Brand & Week Info -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="calendar-days" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight truncate">
+            Thời Khóa Biểu Cá Nhân
+          </h1>
+          <p id="weekRangeLabel" class="text-xs text-slate-500 truncate">
+            Tuần hiện tại
+          </p>
+        </div>
+      </div>
+
+      <!-- Toolbar Actions -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <!-- Restore Hidden Days Button (shown dynamically when hiddenDays > 0) -->
+        <button
+          id="restoreDaysBtn"
+          type="button"
+          class="hidden items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl transition-colors"
+        >
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span>Khôi phục ngày (<span id="hiddenDaysCount">0</span>)</span>
+        </button>
+
+        <!-- Week Navigation -->
+        <div class="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200/70">
+          <button
+            id="prevWeekBtn"
+            type="button"
+            title="Tuần trước"
+            class="p-1.5 sm:px-2 sm:py-1.5 text-slate-600 hover:text-slate-900 hover:bg-white rounded-lg transition-all"
+          >
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <button
+            id="todayWeekBtn"
+            type="button"
+            class="px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-slate-900 hover:bg-white rounded-lg transition-all"
+          >
+            Tuần này
+          </button>
+          <button
+            id="nextWeekBtn"
+            type="button"
+            title="Tuần sau"
+            class="p-1.5 sm:px-2 sm:py-1.5 text-slate-600 hover:text-slate-900 hover:bg-white rounded-lg transition-all"
+          >
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Export JSON -->
+        <button
+          id="exportJsonBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-colors"
+        >
+          <i data-lucide="download" class="w-4 h-4 text-slate-500"></i>
+          <span class="hidden sm:inline">Xuất JSON</span>
+        </button>
+
+        <!-- Import JSON -->
+        <button
+          id="importJsonBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-2xs transition-colors"
+        >
+          <i data-lucide="upload" class="w-4 h-4 text-slate-500"></i>
+          <span class="hidden sm:inline">Nhập JSON</span>
+        </button>
+        <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+      </div>
+    </div>
+  </header>
+
+  <!-- Helpful Hint Bar -->
+  <div class="max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-3 pb-1 flex items-center justify-between gap-2 text-xs text-slate-500">
+    <div class="flex items-center gap-1.5">
+      <i data-lucide="info" class="w-3.5 h-3.5 text-indigo-500 shrink-0"></i>
+      <span>Nhấn <strong>(+)</strong> để thêm hoạt động · Nhấn giữ (hoặc chuột phải) vào <strong>tiêu đề ngày</strong> hoặc <strong>khối hoạt động</strong> để tùy chỉnh.</span>
+    </div>
+    <div id="totalActivitiesBadge" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 font-medium shrink-0">
+      0 hoạt động
+    </div>
+  </div>
+
+  <!-- Main Weekly Timetable Container -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2 pb-6 flex flex-col min-h-0">
+    <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col flex-1 overflow-hidden">
+      <!-- Scrollable Grid Wrapper -->
+      <div id="timetableScrollContainer" class="timetable-scroll overflow-auto flex-1 relative" style="max-height: calc(100vh - 150px); min-height: 520px;">
+        <div id="timetableInner" class="min-w-full">
+          <!-- Sticky Day Headers Row -->
+          <div id="dayHeadersRow" class="sticky top-0 z-20 flex bg-white border-b border-slate-200 shadow-2xs">
+            <!-- Corner cell above time axis -->
+            <div class="sticky left-0 z-30 w-14 sm:w-16 shrink-0 bg-white border-r border-slate-200 flex flex-col items-center justify-center p-2">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Giờ</span>
+            </div>
+            <!-- Day Header Columns injected here -->
+            <div id="dayHeadersContainer" class="flex flex-1 min-w-0"></div>
+          </div>
+
+          <!-- Time Grid Body -->
+          <div id="timeGridBody" class="flex relative">
+            <!-- Sticky Left Time Axis -->
+            <div id="timeAxis" class="sticky left-0 z-10 w-14 sm:w-16 shrink-0 bg-white border-r border-slate-200 select-none"></div>
+            <!-- Day Columns injected here -->
+            <div id="dayColumnsContainer" class="flex flex-1 min-w-0 relative"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== MODALS & CONTEXT MENUS ==================== -->
+
+  <!-- Add / Edit / Duplicate Activity Modal -->
+  <div id="activityModalBackdrop" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-0 sm:p-4">
+    <div id="activityModal" class="animate-modal-in bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden max-h-[92vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 id="activityModalTitle" class="text-base font-bold text-slate-900">Thêm hoạt động</h2>
+          <p id="activityModalSubtitle" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button id="closeActivityModalBtn" type="button" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Form -->
+      <form id="activityForm" class="p-5 space-y-4 overflow-y-auto">
+        <!-- Activity Name -->
+        <div>
+          <label for="activityNameInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+            Tên hoạt động <span class="text-rose-500">*</span>
+          </label>
+          <input
+            id="activityNameInput"
+            type="text"
+            maxlength="80"
+            placeholder="Ví dụ: Học Tiếng Anh, Tập Gym, Họp nhóm..."
+            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+            required
+          />
+        </div>
+
+        <!-- Target Day selector (shown when duplicating or changing day) -->
+        <div id="targetDayGroup" class="hidden">
+          <label for="activityDaySelect" class="block text-xs font-semibold text-slate-700 mb-1.5">
+            Chọn ngày thêm bản sao <span class="text-rose-500">*</span>
+          </label>
+          <select
+            id="activityDaySelect"
+            class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+          ></select>
+        </div>
+
+        <!-- Start & End Time -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="startTimeInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+              Giờ bắt đầu <span class="text-rose-500">*</span>
+            </label>
+            <input
+              id="startTimeInput"
+              type="time"
+              class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+              required
+            />
+          </div>
+          <div>
+            <label for="endTimeInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+              Giờ kết thúc <span class="text-rose-500">*</span>
+            </label>
+            <input
+              id="endTimeInput"
+              type="time"
+              class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 transition-all"
+              required
+            />
+          </div>
+        </div>
+
+        <!-- Validation Error Message -->
+        <div id="formErrorBox" class="hidden items-center gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+          <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+          <span id="formErrorText"></span>
+        </div>
+
+        <!-- Saved / Recent 4 Activities (placed near Add button) -->
+        <div id="recentActivitiesSection" class="pt-1">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-500"></i>
+              Hoạt động thường dùng
+            </span>
+            <span class="text-[11px] text-slate-400">Chọn nhanh tên</span>
+          </div>
+          <div id="recentActivitiesList" class="flex flex-wrap gap-1.5">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Submit Actions -->
+        <div class="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+          <button
+            id="cancelActivityModalBtn"
+            type="button"
+            class="px-4 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+          >
+            Hủy
+          </button>
+          <button
+            id="submitActivityBtn"
+            type="submit"
+            class="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl shadow-sm transition-colors"
+          >
+            Thêm hoạt động
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Restore Hidden Days Modal -->
+  <div id="restoreModalBackdrop" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="animate-modal-in bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200/80 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-bold text-slate-900">Khôi phục ngày đã ẩn</h2>
+        <button id="closeRestoreModalBtn" type="button" class="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="restoreDaysList" class="p-4 space-y-2 max-h-72 overflow-y-auto"></div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+        <button id="restoreAllDaysBtn" type="button" class="px-3.5 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors">
+          Khôi phục tất cả
+        </button>
+        <button id="doneRestoreModalBtn" type="button" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl transition-colors">
+          Đóng
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog Modal -->
+  <div id="confirmModalBackdrop" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4">
+    <div class="animate-modal-in bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200/80 p-5">
+      <div class="flex items-start gap-3">
+        <div id="confirmIconBox" class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Xác nhận</h3>
+          <p id="confirmMessage" class="text-sm text-slate-600 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
+          Hủy
+        </button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-sm transition-colors">
+          Xác nhận
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Context Menu (for Activity or Day Header) -->
+  <div id="contextMenuBackdrop" class="fixed inset-0 z-40 hidden">
+    <div
+      id="contextMenu"
+      class="animate-menu-in fixed z-50 w-52 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-1.5 overflow-hidden"
+    >
+      <!-- Dynamic menu items -->
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ========================================================================
+         1. CONSTANTS & CONFIGURATION
+         ======================================================================== */
+      const STORAGE_KEY = 'personal_timetable_data_v1';
+      const DATA_VERSION = 1;
+      const HOUR_HEIGHT = 60; // 60px per hour (1px per minute)
+      const TOTAL_HOURS = 24; // 00:00 to 24:00
+      const LONG_PRESS_MS = 450;
+
+      const DAYS_META = [
+        { key: 'mon', label: 'Thứ 2', short: 'T2', offset: 0 },
+        { key: 'tue', label: 'Thứ 3', short: 'T3', offset: 1 },
+        { key: 'wed', label: 'Thứ 4', short: 'T4', offset: 2 },
+        { key: 'thu', label: 'Thứ 5', short: 'T5', offset: 3 },
+        { key: 'fri', label: 'Thứ 6', short: 'T6', offset: 4 },
+        { key: 'sat', label: 'Thứ 7', short: 'T7', offset: 5 },
+        { key: 'sun', label: 'Chủ nhật', short: 'CN', offset: 6 },
+      ];
+
+      // Harmonious pastel color palette for activity blocks
+      const PASTEL_PALETTE = [
+        { bg: '#EEF2FF', border: '#6366F1', text: '#312E81', sub: '#4338CA' }, // Indigo
+        { bg: '#ECFDF5', border: '#10B981', text: '#064E3B', sub: '#047857' }, // Emerald
+        { bg: '#FFF7ED', border: '#F97316', text: '#7C2D12', sub: '#C2410C' }, // Peach/Orange
+        { bg: '#FDF2F8', border: '#EC4899', text: '#831843', sub: '#BE185D' }, // Rose/Pink
+        { bg: '#F0F9FF', border: '#0EA5E9', text: '#0C4A6E', sub: '#0369A1' }, // Sky
+        { bg: '#F5F3FF', border: '#8B5CF6', text: '#4C1D95', sub: '#6D28D9' }, // Violet
+        { bg: '#FEFCE8', border: '#EAB308', text: '#713F12', sub: '#A16207' }, // Warm Yellow
+        { bg: '#F0FDFA', border: '#14B8A6', text: '#134E4A', sub: '#0F766E' }, // Teal
+      ];
+
+      /* ========================================================================
+         2. DATA & STORAGE LAYER (Logic separated from UI)
+         ======================================================================== */
+      const TimeUtils = {
+        toMinutes(timeStr) {
+          if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return -1;
+          const [h, m] = timeStr.split(':').map(Number);
+          if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+          return h * 60 + m;
+        },
+
+        formatMinutes(mins) {
+          const h = Math.floor(mins / 60);
+          const m = mins % 60;
+          return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        },
+
+        getMondayOfWeek(date, weekOffset = 0) {
+          const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+          const day = d.getDay(); // 0=Sun, 1=Mon...
+          const diff = day === 0 ? -6 : 1 - day;
+          d.setDate(d.getDate() + diff + weekOffset * 7);
+          return d;
+        },
+
+        addDays(date, days) {
+          const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+          d.setDate(d.getDate() + days);
+          return d;
+        },
+
+        formatDateVN(date) {
+          const dd = String(date.getDate()).padStart(2, '0');
+          const mm = String(date.getMonth() + 1).padStart(2, '0');
+          const yyyy = date.getFullYear();
+          return `${dd}/${mm}/${yyyy}`;
+        },
+
+        isSameDate(a, b) {
+          return (
+            a.getFullYear() === b.getFullYear() &&
+            a.getMonth() === b.getMonth() &&
+            a.getDate() === b.getDate()
+          );
+        },
+      };
+
+      const StorageService = {
+        createDefaultState() {
+          return {
+            version: DATA_VERSION,
+            updatedAt: new Date().toISOString(),
+            days: {
+              mon: [
+                { id: 'act_seed_1', name: 'Tập thể dục buổi sáng', start: '06:30', end: '07:30', colorIdx: 1 },
+                { id: 'act_seed_2', name: 'Học Tiếng Anh', start: '09:00', end: '10:30', colorIdx: 0 },
+              ],
+              tue: [],
+              wed: [
+                { id: 'act_seed_3', name: 'Làm việc chuyên sâu', start: '08:30', end: '11:00', colorIdx: 4 },
+                { id: 'act_seed_4', name: 'Đọc sách', start: '10:00', end: '11:30', colorIdx: 5 },
+              ],
+              thu: [],
+              fri: [
+                { id: 'act_seed_5', name: 'Tổng kết tuần', start: '16:00', end: '17:30', colorIdx: 2 },
+              ],
+              sat: [],
+              sun: [],
+            },
+            hiddenDays: [],
+            recentActivities: ['Học Tiếng Anh', 'Tập thể dục buổi sáng', 'Đọc sách', 'Làm việc chuyên sâu'],
+          };
+        },
+
+        load() {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) {
+              const initial = this.createDefaultState();
+              this.save(initial);
+              return initial;
+            }
+            const parsed = JSON.parse(raw);
+            return this.normalizeState(parsed);
+          } catch (err) {
+            console.warn('LocalStorage load failed, using default state:', err);
+            return this.createDefaultState();
+          }
+        },
+
+        save(state) {
+          try {
+            state.updatedAt = new Date().toISOString();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            return true;
+          } catch (err) {
+            console.warn('LocalStorage save failed:', err);
+            return false;
+          }
+        },
+
+        normalizeState(data) {
+          if (!data || typeof data !== 'object' || !data.days) {
+            throw new Error('Dữ liệu không đúng định dạng thời khóa biểu.');
+          }
+          const cleanDays = {};
+          DAYS_META.forEach((d) => {
+            const list = Array.isArray(data.days[d.key]) ? data.days[d.key] : [];
+            cleanDays[d.key] = list
+              .filter((item) => {
+                if (!item || typeof item !== 'object') return false;
+                const s = TimeUtils.toMinutes(item.start);
+                const e = TimeUtils.toMinutes(item.end);
+                return typeof item.name === 'string' && item.name.trim() !== '' && s >= 0 && e > s;
+              })
+              .map((item, idx) => ({
+                id: String(item.id || `act_${Date.now()}_${idx}`),
+                name: item.name.trim(),
+                start: item.start,
+                end: item.end,
+                colorIdx: typeof item.colorIdx === 'number' ? item.colorIdx % PASTEL_PALETTE.length : idx % PASTEL_PALETTE.length,
+              }));
+          });
+
+          const validDayKeys = new Set(DAYS_META.map((d) => d.key));
+          const hiddenDays = Array.isArray(data.hiddenDays)
+            ? [...new Set(data.hiddenDays.filter((k) => validDayKeys.has(k)))]
+            : [];
+
+          const recentActivities = Array.isArray(data.recentActivities)
+            ? data.recentActivities
+                .filter((x) => typeof x === 'string' && x.trim() !== '')
+                .map((x) => x.trim())
+                .slice(0, 4)
+            : [];
+
+          return {
+            version: DATA_VERSION,
+            updatedAt: data.updatedAt || new Date().toISOString(),
+            days: cleanDays,
+            hiddenDays,
+            recentActivities,
+          };
+        },
+      };
+
+      /* ========================================================================
+         3. SCHEDULE LAYOUT ENGINE (Sorting & Overlap Column Partitioning)
+         ======================================================================== */
+      const ScheduleLayout = {
+        getColorForName(name, fallbackIdx = 0) {
+          let hash = 0;
+          for (let i = 0; i < name.length; i++) {
+            hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+          }
+          return PASTEL_PALETTE[(hash + fallbackIdx) % PASTEL_PALETTE.length];
+        },
+
+        /**
+         * Computes non-overlapping column layout for a single day's activities.
+         * Returns array of { activity, startMin, endMin, col, totalCols }.
+         */
+        computeDayLayout(activities) {
+          if (!activities || activities.length === 0) return [];
+
+          const items = activities
+            .map((act) => ({
+              activity: act,
+              startMin: TimeUtils.toMinutes(act.start),
+              endMin: TimeUtils.toMinutes(act.end),
+            }))
+            .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+
+          // Group into connected overlapping clusters
+          const clusters = [];
+          let currentCluster = [];
+          let clusterMaxEnd = -1;
+
+          for (const item of items) {
+            if (currentCluster.length === 0 || item.startMin < clusterMaxEnd) {
+              currentCluster.push(item);
+              clusterMaxEnd = Math.max(clusterMaxEnd, item.endMin);
+            } else {
+              clusters.push(currentCluster);
+              currentCluster = [item];
+              clusterMaxEnd = item.endMin;
+            }
+          }
+          if (currentCluster.length > 0) clusters.push(currentCluster);
+
+          const positioned = [];
+          for (const cluster of clusters) {
+            const colEnds = []; // tracks endMin of each sub-column in cluster
+            const clusterItems = [];
+
+            for (const item of cluster) {
+              let placedCol = -1;
+              for (let c = 0; c < colEnds.length; c++) {
+                if (colEnds[c] <= item.startMin) {
+                  placedCol = c;
+                  colEnds[c] = item.endMin;
+                  break;
+                }
+              }
+              if (placedCol === -1) {
+                placedCol = colEnds.length;
+                colEnds.push(item.endMin);
+              }
+              clusterItems.push({ ...item, col: placedCol });
+            }
+
+            const totalCols = colEnds.length;
+            for (const ci of clusterItems) {
+              positioned.push({ ...ci, totalCols });
+            }
+          }
+
+          return positioned;
+        },
+      };
+
+      /* ========================================================================
+         4. APPLICATION STATE & ACTIONS
+         ======================================================================== */
+      const AppState = {
+        data: StorageService.load(),
+        weekOffset: 0,
+        modalMode: 'add', // 'add' | 'edit' | 'duplicate'
+        modalDayKey: 'mon',
+        editingActivityId: null,
+        confirmCallback: null,
+
+        persist() {
+          StorageService.save(this.data);
+        },
+
+        recordRecentActivity(name) {
+          const clean = name.trim();
+          if (!clean) return;
+          const filtered = this.data.recentActivities.filter(
+            (item) => item.toLowerCase() !== clean.toLowerCase()
+          );
+          this.data.recentActivities = [clean, ...filtered].slice(0, 4);
+        },
+
+        addActivity(dayKey, name, start, end) {
+          const id = `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const colorIdx = this.data.days[dayKey].length % PASTEL_PALETTE.length;
+          this.data.days[dayKey].push({ id, name: name.trim(), start, end, colorIdx });
+          this.recordRecentActivity(name);
+          this.persist();
+        },
+
+        updateActivity(dayKey, activityId, name, start, end) {
+          const list = this.data.days[dayKey];
+          const target = list.find((a) => a.id === activityId);
+          if (!target) return false;
+          target.name = name.trim();
+          target.start = start;
+          target.end = end;
+          this.recordRecentActivity(name);
+          this.persist();
+          return true;
+        },
+
+        deleteActivity(dayKey, activityId) {
+          this.data.days[dayKey] = this.data.days[dayKey].filter((a) => a.id !== activityId);
+          this.persist();
+        },
+
+        duplicateActivity(targetDayKey, name, start, end, colorIdx) {
+          const id = `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          this.data.days[targetDayKey].push({
+            id,
+            name: name.trim(),
+            start,
+            end,
+            colorIdx: typeof colorIdx === 'number' ? colorIdx : 0,
+          });
+          this.recordRecentActivity(name);
+          this.persist();
+        },
+
+        hideDay(dayKey) {
+          if (this.data.days[dayKey] && this.data.days[dayKey].length > 0) {
+            return { ok: false, reason: 'has_activities' };
+          }
+          if (!this.data.hiddenDays.includes(dayKey)) {
+            this.data.hiddenDays.push(dayKey);
+            this.persist();
+          }
+          return { ok: true };
+        },
+
+        restoreDay(dayKey) {
+          this.data.hiddenDays = this.data.hiddenDays.filter((k) => k !== dayKey);
+          this.persist();
+        },
+
+        restoreAllDays() {
+          this.data.hiddenDays = [];
+          this.persist();
+        },
+      };
+
+      /* ========================================================================
+         5. DOM REFERENCES
+         ======================================================================== */
+      const els = {
+        weekRangeLabel: document.getElementById('weekRangeLabel'),
+        restoreDaysBtn: document.getElementById('restoreDaysBtn'),
+        hiddenDaysCount: document.getElementById('hiddenDaysCount'),
+        prevWeekBtn: document.getElementById('prevWeekBtn'),
+        todayWeekBtn: document.getElementById('todayWeekBtn'),
+        nextWeekBtn: document.getElementById('nextWeekBtn'),
+        exportJsonBtn: document.getElementById('exportJsonBtn'),
+        importJsonBtn: document.getElementById('importJsonBtn'),
+        importJsonInput: document.getElementById('importJsonInput'),
+        totalActivitiesBadge: document.getElementById('totalActivitiesBadge'),
+        timetableScrollContainer: document.getElementById('timetableScrollContainer'),
+        dayHeadersContainer: document.getElementById('dayHeadersContainer'),
+        timeAxis: document.getElementById('timeAxis'),
+        dayColumnsContainer: document.getElementById('dayColumnsContainer'),
+
+        // Activity modal
+        activityModalBackdrop: document.getElementById('activityModalBackdrop'),
+        activityModalTitle: document.getElementById('activityModalTitle'),
+        activityModalSubtitle: document.getElementById('activityModalSubtitle'),
+        closeActivityModalBtn: document.getElementById('closeActivityModalBtn'),
+        cancelActivityModalBtn: document.getElementById('cancelActivityModalBtn'),
+        activityForm: document.getElementById('activityForm'),
+        activityNameInput: document.getElementById('activityNameInput'),
+        targetDayGroup: document.getElementById('targetDayGroup'),
+        activityDaySelect: document.getElementById('activityDaySelect'),
+        startTimeInput: document.getElementById('startTimeInput'),
+        endTimeInput: document.getElementById('endTimeInput'),
+        formErrorBox: document.getElementById('formErrorBox'),
+        formErrorText: document.getElementById('formErrorText'),
+        recentActivitiesSection: document.getElementById('recentActivitiesSection'),
+        recentActivitiesList: document.getElementById('recentActivitiesList'),
+        submitActivityBtn: document.getElementById('submitActivityBtn'),
+
+        // Restore modal
+        restoreModalBackdrop: document.getElementById('restoreModalBackdrop'),
+        closeRestoreModalBtn: document.getElementById('closeRestoreModalBtn'),
+        restoreDaysList: document.getElementById('restoreDaysList'),
+        restoreAllDaysBtn: document.getElementById('restoreAllDaysBtn'),
+        doneRestoreModalBtn: document.getElementById('doneRestoreModalBtn'),
+
+        // Confirm modal
+        confirmModalBackdrop: document.getElementById('confirmModalBackdrop'),
+        confirmTitle: document.getElementById('confirmTitle'),
+        confirmMessage: document.getElementById('confirmMessage'),
+        confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+        confirmOkBtn: document.getElementById('confirmOkBtn'),
+
+        // Context menu
+        contextMenuBackdrop: document.getElementById('contextMenuBackdrop'),
+        contextMenu: document.getElementById('contextMenu'),
+
+        // Toast
+        toastContainer: document.getElementById('toastContainer'),
+      };
+
+      /* ========================================================================
+         6. UI HELPERS (Toasts, Confirm Dialog, Long Press, Context Menu)
+         ======================================================================== */
+      function showToast(message, type = 'success') {
+        const toast = document.createElement('div');
+        const styles =
+          type === 'error'
+            ? 'bg-rose-600 text-white'
+            : type === 'warning'
+            ? 'bg-amber-600 text-white'
+            : 'bg-slate-900 text-white';
+        const iconName =
+          type === 'error' ? 'x-circle' : type === 'warning' ? 'alert-triangle' : 'check-circle-2';
+
+        toast.className = `animate-toast-in pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium ${styles}`;
+        toast.innerHTML = `<i data-lucide="${iconName}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+        els.toastContainer.appendChild(toast);
+        lucide.createIcons({ nodes: [toast] });
+
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+          toast.style.transition = 'all 0.2s ease';
+          setTimeout(() => toast.remove(), 220);
+        }, 2800);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function openConfirmModal({ title, message, okText = 'Xác nhận', onConfirm }) {
+        els.confirmTitle.textContent = title;
+        els.confirmMessage.textContent = message;
+        els.confirmOkBtn.textContent = okText;
+        AppState.confirmCallback = onConfirm;
+        els.confirmModalBackdrop.classList.remove('hidden');
+        els.confirmModalBackdrop.classList.add('flex');
+      }
+
+      function closeConfirmModal() {
+        els.confirmModalBackdrop.classList.add('hidden');
+        els.confirmModalBackdrop.classList.remove('flex');
+        AppState.confirmCallback = null;
+      }
+
+      function attachLongPress(element, onTrigger) {
+        let timer = null;
+        let startX = 0;
+        let startY = 0;
+        let triggered = false;
+
+        const clear = () => {
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          element.classList.remove('pressing');
+        };
+
+        element.addEventListener('pointerdown', (e) => {
+          if (e.button === 2) return; // right-click handled separately
+          // Ignore clicks on buttons inside the element (like the + button)
+          if (e.target.closest('button')) return;
+          triggered = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          element.classList.add('pressing');
+          timer = setTimeout(() => {
+            triggered = true;
+            element.classList.remove('pressing');
+            onTrigger(e.clientX, e.clientY);
+          }, LONG_PRESS_MS);
+        });
+
+        element.addEventListener('pointermove', (e) => {
+          if (!timer) return;
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+            clear();
+          }
+        });
+
+        element.addEventListener('pointerup', clear);
+        element.addEventListener('pointercancel', clear);
+        element.addEventListener('pointerleave', clear);
+
+        // Suppress accidental click right after long press
+        element.addEventListener(
+          'click',
+          (e) => {
+            if (triggered) {
+              e.preventDefault();
+              e.stopPropagation();
+              triggered = false;
+            }
+          },
+          true
+        );
+
+        // Desktop right-click support
+        element.addEventListener('contextmenu', (e) => {
+          if (e.target.closest('button')) return;
+          e.preventDefault();
+          clear();
+          onTrigger(e.clientX, e.clientY);
+        });
+      }
+
+      function openContextMenu(x, y, items) {
+        els.contextMenu.innerHTML = '';
+        items.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `w-full px-3.5 py-2.5 text-left text-sm font-medium flex items-center gap-2.5 transition-colors ${
+            item.danger
+              ? 'text-rose-600 hover:bg-rose-50'
+              : item.muted
+              ? 'text-slate-500 hover:bg-slate-50'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`;
+          btn.innerHTML = `<i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(item.label)}</span>`;
+          btn.addEventListener('click', () => {
+            closeContextMenu();
+            if (item.action) item.action();
+          });
+          els.contextMenu.appendChild(btn);
+        });
+
+        els.contextMenuBackdrop.classList.remove('hidden');
+        lucide.createIcons({ nodes: [els.contextMenu] });
+
+        // Position safely within viewport
+        const menuRect = els.contextMenu.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const left = Math.min(Math.max(8, x), vw - menuRect.width - 12);
+        const top = Math.min(Math.max(8, y), vh - menuRect.height - 12);
+        els.contextMenu.style.left = `${left}px`;
+        els.contextMenu.style.top = `${top}px`;
+      }
+
+      function closeContextMenu() {
+        els.contextMenuBackdrop.classList.add('hidden');
+      }
+
+      /* ========================================================================
+         7. RENDERING ENGINE
+         ======================================================================== */
+      function renderTimeAxis() {
+        els.timeAxis.innerHTML = '';
+        els.timeAxis.style.height = `${TOTAL_HOURS * HOUR_HEIGHT}px`;
+
+        for (let h = 0; h < TOTAL_HOURS; h++) {
+          const slot = document.createElement('div');
+          slot.style.height = `${HOUR_HEIGHT}px`;
+          slot.className = 'relative border-b border-slate-100 flex items-start justify-center';
+          const label = document.createElement('span');
+          label.className = 'text-[11px] font-medium text-slate-400 -mt-2 bg-white px-1';
+          label.textContent = `${String(h).padStart(2, '0')}:00`;
+          if (h === 0) label.classList.add('mt-1');
+          slot.appendChild(label);
+          els.timeAxis.appendChild(slot);
+        }
+      }
+
+      function renderTimetable() {
+        const today = new Date();
+        const monday = TimeUtils.getMondayOfWeek(today, AppState.weekOffset);
+        const sunday = TimeUtils.addDays(monday, 6);
+
+        els.weekRangeLabel.textContent = `${TimeUtils.formatDateVN(monday)} – ${TimeUtils.formatDateVN(sunday)}`;
+
+        // Visible days
+        const visibleDays = DAYS_META.filter((d) => !AppState.data.hiddenDays.includes(d.key));
+
+        // Update restore button
+        const hiddenCount = AppState.data.hiddenDays.length;
+        if (hiddenCount > 0) {
+          els.restoreDaysBtn.classList.remove('hidden');
+          els.restoreDaysBtn.classList.add('inline-flex');
+          els.hiddenDaysCount.textContent = String(hiddenCount);
+        } else {
+          els.restoreDaysBtn.classList.add('hidden');
+          els.restoreDaysBtn.classList.remove('inline-flex');
+        }
+
+        // Update total activities badge
+        let totalCount = 0;
+        DAYS_META.forEach((d) => {
+          totalCount += (AppState.data.days[d.key] || []).length;
+        });
+        els.totalActivitiesBadge.textContent = `${totalCount} hoạt động`;
+
+        // Clear containers
+        els.dayHeadersContainer.innerHTML = '';
+        els.dayColumnsContainer.innerHTML = '';
+
+        if (visibleDays.length === 0) {
+          const emptyMsg = document.createElement('div');
+          emptyMsg.className = 'flex-1 py-20 text-center text-slate-500 text-sm';
+          emptyMsg.innerHTML = `
+            <p class="font-medium text-slate-700 mb-2">Tất cả các ngày đang được ẩn</p>
+            <button id="emptyRestoreBtn" type="button" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl">
+              Khôi phục tất cả ngày
+            </button>
+          `;
+          els.dayColumnsContainer.appendChild(emptyMsg);
+          document.getElementById('emptyRestoreBtn').addEventListener('click', () => {
+            AppState.restoreAllDays();
+            renderTimetable();
+            showToast('Đã khôi phục tất cả các ngày.');
+          });
+          return;
+        }
+
+        // Minimum column width on mobile so horizontal scroll is spacious & readable
+        const colMinWidthClass = 'min-w-[148px] sm:min-w-[130px] flex-1';
+
+        visibleDays.forEach((dayMeta) => {
+          const dayDate = TimeUtils.addDays(monday, dayMeta.offset);
+          const dateStr = TimeUtils.formatDateVN(dayDate);
+          const isToday = TimeUtils.isSameDate(dayDate, today);
+          const activities = AppState.data.days[dayMeta.key] || [];
+
+          // 1. Day Header Column
+          const headerCol = document.createElement('div');
+          headerCol.className = `${colMinWidthClass} border-r border-slate-200/80 last:border-r-0 p-2.5 flex flex-col items-center justify-between gap-2 long-press-target cursor-pointer ${
+            isToday ? 'bg-indigo-50/60' : 'bg-white'
+          }`;
+          headerCol.title = 'Nhấn giữ hoặc chuột phải để quản lý ngày';
+
+          headerCol.innerHTML = `
+            <div class="text-center pointer-events-none">
+              <div class="flex items-center justify-center gap-1.5">
+                <span class="text-xs sm:text-sm font-bold ${isToday ? 'text-indigo-700' : 'text-slate-800'}">
+                  ${dayMeta.label}
+                </span>
+                ${isToday ? '<span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>' : ''}
+              </div>
+              <div class="text-[11px] font-medium ${isToday ? 'text-indigo-600' : 'text-slate-400'} mt-0.5">
+                ${dateStr}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-add-day="${dayMeta.key}"
+              title="Thêm hoạt động cho ${dayMeta.label}"
+              class="w-full max-w-[110px] h-9 sm:h-8 rounded-xl border border-dashed ${
+                isToday
+                  ? 'border-indigo-300 text-indigo-600 bg-white/80 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'
+                  : 'border-slate-300 text-slate-500 bg-slate-50/70 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'
+              } flex items-center justify-center transition-all shadow-2xs"
+            >
+              <i data-lucide="plus" class="w-4 h-4"></i>
+            </button>
+          `;
+
+          // Add button click
+          const addBtn = headerCol.querySelector(`[data-add-day="${dayMeta.key}"]`);
+          addBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAddActivityModal(dayMeta.key);
+          });
+
+          // Long press / right click on Day Header
+          attachLongPress(headerCol, (cx, cy) => {
+            openContextMenu(cx, cy, [
+              {
+                label: `Xóa ${dayMeta.label}`,
+                icon: 'trash-2',
+                danger: true,
+                action: () => handleRequestDeleteDay(dayMeta),
+              },
+              {
+                label: 'Hủy',
+                icon: 'x',
+                muted: true,
+                action: () => {},
+              },
+            ]);
+          });
+
+          els.dayHeadersContainer.appendChild(headerCol);
+
+          // 2. Day Time Column
+          const dayCol = document.createElement('div');
+          dayCol.className = `${colMinWidthClass} relative border-r border-slate-200/80 last:border-r-0 ${
+            isToday ? 'bg-indigo-50/20' : ''
+          }`;
+          dayCol.style.height = `${TOTAL_HOURS * HOUR_HEIGHT}px`;
+
+          // Hour grid lines
+          for (let h = 0; h < TOTAL_HOURS; h++) {
+            const line = document.createElement('div');
+            line.style.height = `${HOUR_HEIGHT}px`;
+            line.className = 'border-b border-slate-100 pointer-events-none';
+            dayCol.appendChild(line);
+          }
+
+          // Current time indicator if today
+          if (isToday) {
+            const nowMins = today.getHours() * 60 + today.getMinutes();
+            const nowLine = document.createElement('div');
+            nowLine.style.top = `${nowMins}px`;
+            nowLine.className = 'absolute left-0 right-0 z-10 pointer-events-none flex items-center';
+            nowLine.innerHTML = `
+              <span class="w-2 h-2 rounded-full bg-rose-500 -ml-1 shrink-0"></span>
+              <div class="h-[1.5px] bg-rose-500 w-full"></div>
+            `;
+            dayCol.appendChild(nowLine);
+          }
+
+          // Render Activity Blocks using overlap layout
+          const layoutItems = ScheduleLayout.computeDayLayout(activities);
+          layoutItems.forEach((item) => {
+            const { activity, startMin, endMin, col, totalCols } = item;
+            const duration = endMin - startMin;
+            const topPx = startMin;
+            const heightPx = Math.max(duration, 26); // readable minimum height
+            const isCompact = duration < 45;
+
+            const widthPct = 100 / totalCols;
+            const leftPct = col * widthPct;
+            const palette = ScheduleLayout.getColorForName(activity.name, activity.colorIdx);
+
+            const block = document.createElement('div');
+            block.className =
+              'activity-block long-press-target absolute rounded-xl px-2 py-1.5 cursor-pointer overflow-hidden shadow-xs';
+            block.style.top = `${topPx + 1}px`;
+            block.style.height = `${heightPx - 2}px`;
+            block.style.left = `calc(${leftPct}% + 3px)`;
+            block.style.width = `calc(${widthPct}% - 6px)`;
+            block.style.backgroundColor = palette.bg;
+            block.style.borderLeft = `3.5px solid ${palette.border}`;
+            block.style.zIndex = String(5 + col);
+            block.title = `${activity.name} (${activity.start} – ${activity.end})\nNhấn giữ hoặc chuột phải để tùy chỉnh`;
+
+            if (isCompact) {
+              block.innerHTML = `
+                <div class="flex items-center justify-between gap-1 h-full leading-none">
+                  <span class="text-[11px] font-semibold truncate" style="color:${palette.text}">${escapeHtml(activity.name)}</span>
+                  <span class="text-[10px] font-medium shrink-0" style="color:${palette.sub}">${activity.start}–${activity.end}</span>
+                </div>
+              `;
+            } else {
+              block.innerHTML = `
+                <div class="flex flex-col h-full justify-start">
+                  <div class="text-xs font-semibold leading-snug line-clamp-2" style="color:${palette.text}">
+                    ${escapeHtml(activity.name)}
+                  </div>
+                  <div class="text-[11px] font-medium mt-0.5 flex items-center gap-1" style="color:${palette.sub}">
+                    <span>${activity.start} – ${activity.end}</span>
+                  </div>
+                </div>
+              `;
+            }
+
+            // Long-press / Right-click on Activity Block
+            attachLongPress(block, (cx, cy) => {
+              openContextMenu(cx, cy, [
+                {
+                  label: 'Chỉnh sửa',
+                  icon: 'pencil',
+                  action: () => openEditActivityModal(dayMeta.key, activity),
+                },
+                {
+                  label: 'Nhân bản',
+                  icon: 'copy',
+                  action: () => openDuplicateActivityModal(dayMeta.key, activity),
+                },
+                {
+                  label: 'Xóa',
+                  icon: 'trash-2',
+                  danger: true,
+                  action: () => handleRequestDeleteActivity(dayMeta.key, activity),
+                },
+              ]);
+            });
+
+            dayCol.appendChild(block);
+          });
+
+          els.dayColumnsContainer.appendChild(dayCol);
+        });
+
+        lucide.createIcons();
+      }
+
+      /* ========================================================================
+         8. MODAL CONTROLLERS (Add, Edit, Duplicate, Restore, Confirm)
+         ======================================================================== */
+      function renderRecentActivityChips() {
+        els.recentActivitiesList.innerHTML = '';
+        const list = AppState.data.recentActivities;
+        if (!list || list.length === 0) {
+          els.recentActivitiesList.innerHTML =
+            '<span class="text-xs text-slate-400 italic">Chưa có hoạt động nào được lưu.</span>';
+          return;
+        }
+
+        list.forEach((name) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className =
+            'px-2.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/70 transition-colors truncate max-w-[190px]';
+          chip.textContent = name;
+          chip.title = `Chọn "${name}"`;
+          chip.addEventListener('click', () => {
+            els.activityNameInput.value = name;
+            // Notice: Start & End times are intentionally NOT auto-filled
+            els.activityNameInput.focus();
+            hideFormError();
+          });
+          els.recentActivitiesList.appendChild(chip);
+        });
+      }
+
+      function populateDaySelect(selectedDayKey) {
+        els.activityDaySelect.innerHTML = '';
+        DAYS_META.forEach((d) => {
+          const opt = document.createElement('option');
+          opt.value = d.key;
+          const isHidden = AppState.data.hiddenDays.includes(d.key);
+          opt.textContent = isHidden ? `${d.label} (đang ẩn - sẽ tự hiện)` : d.label;
+          if (d.key === selectedDayKey) opt.selected = true;
+          els.activityDaySelect.appendChild(opt);
+        });
+      }
+
+      function showFormError(msg) {
+        els.formErrorText.textContent = msg;
+        els.formErrorBox.classList.remove('hidden');
+        els.formErrorBox.classList.add('flex');
+      }
+
+      function hideFormError() {
+        els.formErrorBox.classList.add('hidden');
+        els.formErrorBox.classList.remove('flex');
+      }
+
+      function openAddActivityModal(dayKey) {
+        const dayMeta = DAYS_META.find((d) => d.key === dayKey);
+        AppState.modalMode = 'add';
+        AppState.modalDayKey = dayKey;
+        AppState.editingActivityId = null;
+
+        els.activityModalTitle.textContent = 'Thêm hoạt động';
+        els.activityModalSubtitle.textContent = `Ngày: ${dayMeta ? dayMeta.label : dayKey}`;
+        els.submitActivityBtn.textContent = 'Thêm hoạt động';
+        els.targetDayGroup.classList.add('hidden');
+        els.recentActivitiesSection.classList.remove('hidden');
+
+        els.activityNameInput.value = '';
+        els.startTimeInput.value = '';
+        els.endTimeInput.value = '';
+        hideFormError();
+        renderRecentActivityChips();
+
+        els.activityModalBackdrop.classList.remove('hidden');
+        els.activityModalBackdrop.classList.add('flex');
+        setTimeout(() => els.activityNameInput.focus(), 60);
+      }
+
+      function openEditActivityModal(dayKey, activity) {
+        const dayMeta = DAYS_META.find((d) => d.key === dayKey);
+        AppState.modalMode = 'edit';
+        AppState.modalDayKey = dayKey;
+        AppState.editingActivityId = activity.id;
+
+        els.activityModalTitle.textContent = 'Chỉnh sửa hoạt động';
+        els.activityModalSubtitle.textContent = `Ngày: ${dayMeta ? dayMeta.label : dayKey}`;
+        els.submitActivityBtn.textContent = 'Lưu thay đổi';
+        els.targetDayGroup.classList.add('hidden');
+        els.recentActivitiesSection.classList.remove('hidden');
+
+        els.activityNameInput.value = activity.name;
+        els.startTimeInput.value = activity.start;
+        els.endTimeInput.value = activity.end;
+        hideFormError();
+        renderRecentActivityChips();
+
+        els.activityModalBackdrop.classList.remove('hidden');
+        els.activityModalBackdrop.classList.add('flex');
+      }
+
+      function openDuplicateActivityModal(sourceDayKey, activity) {
+        AppState.modalMode = 'duplicate';
+        AppState.modalDayKey = sourceDayKey;
+        AppState.editingActivityId = activity.colorIdx;
+
+        els.activityModalTitle.textContent = 'Nhân bản hoạt động';
+        els.activityModalSubtitle.textContent = 'Chọn ngày muốn thêm bản sao và chỉnh sửa nếu cần';
+        els.submitActivityBtn.textContent = 'Tạo bản sao';
+        els.targetDayGroup.classList.remove('hidden');
+        els.recentActivitiesSection.classList.add('hidden');
+
+        populateDaySelect(sourceDayKey);
+        els.activityNameInput.value = activity.name;
+        els.startTimeInput.value = activity.start;
+        els.endTimeInput.value = activity.end;
+        hideFormError();
+
+        els.activityModalBackdrop.classList.remove('hidden');
+        els.activityModalBackdrop.classList.add('flex');
+      }
+
+      function closeActivityModal() {
+        els.activityModalBackdrop.classList.add('hidden');
+        els.activityModalBackdrop.classList.remove('flex');
+      }
+
+      function handleActivityFormSubmit(e) {
+        e.preventDefault();
+        hideFormError();
+
+        const name = els.activityNameInput.value.trim();
+        const start = els.startTimeInput.value;
+        const end = els.endTimeInput.value;
+
+        if (!name) {
+          showFormError('Vui lòng nhập tên hoạt động.');
+          els.activityNameInput.focus();
+          return;
+        }
+
+        const startMin = TimeUtils.toMinutes(start);
+        const endMin = TimeUtils.toMinutes(end);
+        if (startMin < 0 || endMin < 0) {
+          showFormError('Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc hợp lệ.');
+          return;
+        }
+
+        if (endMin <= startMin) {
+          showFormError('Giờ kết thúc phải lớn hơn giờ bắt đầu.');
+          els.endTimeInput.focus();
+          return;
+        }
+
+        if (AppState.modalMode === 'add') {
+          AppState.addActivity(AppState.modalDayKey, name, start, end);
+          showToast(`Đã thêm "${name}".`);
+        } else if (AppState.modalMode === 'edit') {
+          AppState.updateActivity(AppState.modalDayKey, AppState.editingActivityId, name, start, end);
+          showToast(`Đã cập nhật "${name}".`);
+        } else if (AppState.modalMode === 'duplicate') {
+          const targetDay = els.activityDaySelect.value;
+          if (AppState.data.hiddenDays.includes(targetDay)) {
+            AppState.restoreDay(targetDay);
+          }
+          AppState.duplicateActivity(targetDay, name, start, end, AppState.editingActivityId);
+          const targetMeta = DAYS_META.find((d) => d.key === targetDay);
+          showToast(`Đã nhân bản "${name}" sang ${targetMeta ? targetMeta.label : targetDay}.`);
+        }
+
+        closeActivityModal();
+        renderTimetable();
+      }
+
+      function handleRequestDeleteActivity(dayKey, activity) {
+        openConfirmModal({
+          title: 'Xóa hoạt động',
+          message: `Bạn có chắc chắn muốn xóa hoạt động "${activity.name}" (${activity.start} – ${activity.end})?`,
+          okText: 'Xóa',
+          onConfirm: () => {
+            AppState.deleteActivity(dayKey, activity.id);
+            renderTimetable();
+            showToast(`Đã xóa "${activity.name}".`);
+          },
+        });
+      }
+
+      function handleRequestDeleteDay(dayMeta) {
+        const list = AppState.data.days[dayMeta.key] || [];
+        if (list.length > 0) {
+          showToast(`Không thể xóa ${dayMeta.label} vì đang có ${list.length} hoạt động.`, 'warning');
+          return;
+        }
+
+        openConfirmModal({
+          title: `Xóa ${dayMeta.label}`,
+          message: `Bạn có chắc muốn ẩn ${dayMeta.label} khỏi bảng tuần? Bạn có thể khôi phục lại bất cứ lúc nào.`,
+          okText: 'Xóa ngày',
+          onConfirm: () => {
+            const res = AppState.hideDay(dayMeta.key);
+            if (res.ok) {
+              renderTimetable();
+              showToast(`Đã ẩn ${dayMeta.label}.`);
+            } else {
+              showToast(`Không thể xóa ngày đang có hoạt động.`, 'error');
+            }
+          },
+        });
+      }
+
+      function openRestoreModal() {
+        els.restoreDaysList.innerHTML = '';
+        if (AppState.data.hiddenDays.length === 0) {
+          closeRestoreModal();
+          return;
+        }
+
+        AppState.data.hiddenDays.forEach((key) => {
+          const meta = DAYS_META.find((d) => d.key === key);
+          if (!meta) return;
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80';
+          row.innerHTML = `
+            <span class="text-sm font-semibold text-slate-800">${meta.label}</span>
+            <button type="button" class="px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-white hover:bg-indigo-50 border border-indigo-200 rounded-lg transition-colors">
+              Khôi phục
+            </button>
+          `;
+          row.querySelector('button').addEventListener('click', () => {
+            AppState.restoreDay(key);
+            renderTimetable();
+            showToast(`Đã khôi phục ${meta.label}.`);
+            if (AppState.data.hiddenDays.length === 0) {
+              closeRestoreModal();
+            } else {
+              openRestoreModal();
+            }
+          });
+          els.restoreDaysList.appendChild(row);
+        });
+
+        els.restoreModalBackdrop.classList.remove('hidden');
+        els.restoreModalBackdrop.classList.add('flex');
+      }
+
+      function closeRestoreModal() {
+        els.restoreModalBackdrop.classList.add('hidden');
+        els.restoreModalBackdrop.classList.remove('flex');
+      }
+
+      /* ========================================================================
+         9. JSON EXPORT & IMPORT
+         ======================================================================== */
+      function handleExportJson() {
+        try {
+          const payload = JSON.stringify(AppState.data, null, 2);
+          const blob = new Blob([payload], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const today = new Date();
+          const dateTag = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+          a.href = url;
+          a.download = `thoi-khoa-bieu-${dateTag}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Đã xuất dữ liệu thời khóa biểu (.json).');
+        } catch (err) {
+          showToast('Không thể xuất file JSON.', 'error');
+        }
+      }
+
+      function handleImportJsonFile(e) {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            const normalized = StorageService.normalizeState(parsed);
+
+            openConfirmModal({
+              title: 'Ghi đè dữ liệu hiện tại?',
+              message:
+                'Nhập file JSON sẽ thay thế toàn bộ thời khóa biểu, ngày đã ẩn và danh sách hoạt động thường dùng hiện tại. Bạn có chắc muốn tiếp tục?',
+              okText: 'Nhập & Ghi đè',
+              onConfirm: () => {
+                AppState.data = normalized;
+                AppState.persist();
+                renderTimetable();
+                showToast('Đã khôi phục dữ liệu từ file JSON thành công.');
+              },
+            });
+          } catch (err) {
+            showToast('File JSON không hợp lệ hoặc sai cấu trúc.', 'error');
+          }
+        };
+        reader.onerror = () => {
+          showToast('Không thể đọc file đã chọn.', 'error');
+        };
+        reader.readAsText(file);
+      }
+
+      /* ========================================================================
+         10. EVENT BINDINGS & INITIALIZATION
+         ======================================================================== */
+      function bindEvents() {
+        // Week navigation
+        els.prevWeekBtn.addEventListener('click', () => {
+          AppState.weekOffset -= 1;
+          renderTimetable();
+        });
+        els.todayWeekBtn.addEventListener('click', () => {
+          AppState.weekOffset = 0;
+          renderTimetable();
+        });
+        els.nextWeekBtn.addEventListener('click', () => {
+          AppState.weekOffset += 1;
+          renderTimetable();
+        });
+
+        // Restore modal
+        els.restoreDaysBtn.addEventListener('click', openRestoreModal);
+        els.closeRestoreModalBtn.addEventListener('click', closeRestoreModal);
+        els.doneRestoreModalBtn.addEventListener('click', closeRestoreModal);
+        els.restoreAllDaysBtn.addEventListener('click', () => {
+          AppState.restoreAllDays();
+          closeRestoreModal();
+          renderTimetable();
+          showToast('Đã khôi phục tất cả các ngày.');
+        });
+        els.restoreModalBackdrop.addEventListener('click', (e) => {
+          if (e.target === els.restoreModalBackdrop) closeRestoreModal();
+        });
+
+        // Activity modal
+        els.closeActivityModalBtn.addEventListener('click', closeActivityModal);
+        els.cancelActivityModalBtn.addEventListener('click', closeActivityModal);
+        els.activityModalBackdrop.addEventListener('click', (e) => {
+          if (e.target === els.activityModalBackdrop) closeActivityModal();
+        });
+        els.activityForm.addEventListener('submit', handleActivityFormSubmit);
+
+        // Confirm modal
+        els.confirmCancelBtn.addEventListener('click', closeConfirmModal);
+        els.confirmOkBtn.addEventListener('click', () => {
+          const cb = AppState.confirmCallback;
+          closeConfirmModal();
+          if (cb) cb();
+        });
+        els.confirmModalBackdrop.addEventListener('click', (e) => {
+          if (e.target === els.confirmModalBackdrop) closeConfirmModal();
+        });
+
+        // Context menu backdrop
+        els.contextMenuBackdrop.addEventListener('click', (e) => {
+          if (e.target === els.contextMenuBackdrop) closeContextMenu();
+        });
+
+        // JSON Export / Import
+        els.exportJsonBtn.addEventListener('click', handleExportJson);
+        els.importJsonBtn.addEventListener('click', () => els.importJsonInput.click());
+        els.importJsonInput.addEventListener('change', handleImportJsonFile);
+
+        // Escape key closes open overlays
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            closeContextMenu();
+            closeConfirmModal();
+            closeActivityModal();
+            closeRestoreModal();
+          }
+        });
+      }
+
+      function init() {
+        renderTimeAxis();
+        renderTimetable();
+        bindEvents();
+        lucide.createIcons();
+
+        // Scroll to 06:00 on initial load so daytime hours are immediately visible
+        requestAnimationFrame(() => {
+          els.timetableScrollContainer.scrollTop = 6 * HOUR_HEIGHT;
+        });
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
